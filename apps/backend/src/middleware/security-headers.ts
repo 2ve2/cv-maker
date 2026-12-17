@@ -4,6 +4,7 @@
  */
 
 import type { Context, Next } from "hono";
+import { env } from "@/config/env";
 
 /**
  * Security headers middleware
@@ -20,7 +21,7 @@ export const securityHeadersMiddleware = async (c: Context, next: Next) => {
 	c.header("X-XSS-Protection", "1; mode=block");
 
 	// Enforce HTTPS (only in production)
-	if (process.env.NODE_ENV === "production") {
+	if (env.NODE_ENV === "production") {
 		c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
 	}
 
