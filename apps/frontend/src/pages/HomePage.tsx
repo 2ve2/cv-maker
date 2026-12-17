@@ -84,7 +84,7 @@ export function HomePage() {
             .
           </h1>
           <p className="mt-5 text-base sm:text-lg text-muted-foreground max-w-xl mx-auto">
-            Six beautifully crafted templates, a real-time editor, instant PDF export, and a public
+            Seven beautifully crafted templates, a real-time editor, instant PDF export, and a public
             link to share with recruiters.
           </p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
