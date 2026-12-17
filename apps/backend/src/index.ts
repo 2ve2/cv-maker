@@ -60,7 +60,7 @@ app.onError((error, c) => {
 app.use('*', cors({
   origin: env.ALLOWED_ORIGINS,
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['Content-Type'],
+  allowHeaders: ['Content-Type', 'Authorization'],
 }))
 app.use("*", logger());
 app.use("*", prettyJSON());

@@ -1,9 +1,10 @@
 import { db } from "@/db";
 import { project } from "@/db/schema/project";
-import { ProjectCreate, ProjectQuery } from "@/types/schemas";
+import type { ProjectCreate, ProjectQuery } from "@/types/schemas";
 import { createId } from "@paralleldrive/cuid2";
-import { and, asc, desc, eq, ilike, sql, SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, sql, type SQL } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
+import { digestsMatch, generateEditToken, hashEditToken } from "@/lib/edit-token";
 
 class ProjectService {
   private buildWhereConditions(query: ProjectQuery) {
@@ -84,17 +85,58 @@ class ProjectService {
     return result[0];
   }
 
+  /** Creates a project and returns it with its one-time edit token. */
   async createProject(data: ProjectCreate) {
+    const editToken = generateEditToken();
     const projectData = {
       id: createId(),
-      title: data.title.trim(),
+      title: data.title,
       content: data.content,
+      editTokenHash: await hashEditToken(editToken),
       createdAt: new Date(),
     } satisfies typeof project.$inferInsert;
 
     await db.insert(project).values(projectData);
 
-    return projectData;
+    const { editTokenHash: _omit, ...created } = projectData;
+    return { project: created, editToken };
+  }
+
+  async updateProject(id: string, editToken: string, data: ProjectCreate) {
+    await this.assertCanEdit(id, editToken);
+
+    const [updated] = await db
+      .update(project)
+      .set({ title: data.title, content: data.content, updatedAt: new Date() })
+      .where(eq(project.id, id))
+      .returning({
+        id: project.id,
+        title: project.title,
+        content: project.content,
+        createdAt: project.createdAt,
+      });
+
+    return updated;
+  }
+
+  async deleteProject(id: string, editToken: string) {
+    await this.assertCanEdit(id, editToken);
+    await db.delete(project).where(eq(project.id, id));
+  }
+
+  private async assertCanEdit(id: string, editToken: string) {
+    const [row] = await db
+      .select({ editTokenHash: project.editTokenHash })
+      .from(project)
+      .where(eq(project.id, id))
+      .limit(1);
+
+    if (!row) {
+      throw new HTTPException(404, { message: "Project not found" });
+    }
+    if (!row.editTokenHash || !digestsMatch(row.editTokenHash, await hashEditToken(editToken))) {
+      throw new HTTPException(403, { message: "You can't edit this CV" });
+    }
   }
 }
 
