@@ -11,6 +11,10 @@
     "dev:frontend": "bun --cwd apps/frontend dev",
     "dev:backend": "bun --cwd apps/backend dev",
     "build:frontend": "bun --cwd apps/frontend build",
-    "build:backend": "bun --cwd apps/backend build"
+    "build:backend": "bun --cwd apps/backend build",
+    "typecheck": "bun --filter '*' typecheck",
+    "lint": "bun --cwd apps/frontend lint",
+    "test": "bun --filter '*' test",
+    "check": "bun run typecheck && bun run lint && bun run test && bun run build:frontend"
   }
 }
