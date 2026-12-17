@@ -4,8 +4,10 @@
 
 **Build a polished, recruiter-ready résumé in minutes — free, open-source, no sign-up.**
 
-[![Build](https://img.shields.io/badge/build-passing-brightgreen)](#)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#-license)
+**[Try it live → cv.lord2ve.tech](https://cv.lord2ve.tech)**
+
+[![CI](https://github.com/2ve2/cv-maker/actions/workflows/ci.yml/badge.svg)](https://github.com/2ve2/cv-maker/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![React 19](https://img.shields.io/badge/React_19-20232A?logo=react&logoColor=61DAFB)](#%EF%B8%8F-tech-stack)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](#%EF%B8%8F-tech-stack)
 [![Bun](https://img.shields.io/badge/Bun-000000?logo=bun&logoColor=white)](#%EF%B8%8F-tech-stack)
@@ -195,9 +197,10 @@ Issues and pull requests are welcome. To contribute:
 
 1. Fork the repo and create a branch for your change
 2. `bun install` from the root, then `bun run dev` to work on either app
-3. Keep changes focused — no application-logic rewrites in a single PR
-4. Open a pull request with a short description of what and why
+3. Run `bun run check` before pushing (it is what CI runs)
+4. Keep changes focused — no application-logic rewrites in a single PR
+5. Open a pull request with a short description of what and why
 
 ## 📄 License
 
-MIT
+[MIT](LICENSE)
