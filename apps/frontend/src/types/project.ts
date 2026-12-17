@@ -1,18 +1,24 @@
+import type { CVContent, TemplateId } from '@cv-maker/shared'
+
 export interface Project {
   id: string
   title: string
-  content: ProjectContent
+  content: CVContent
   createdAt: string
 }
 
-export interface ProjectContent {
-  template: string
-  data: Record<string, unknown>
+/** Card metadata returned by the list endpoint. */
+export interface ProjectSummary {
+  id: string
+  title: string
+  template: TemplateId
+  jobTitle: string | null
+  createdAt: string
 }
 
 export interface ProjectCreateInput {
   title: string
-  content: unknown
+  content: CVContent
 }
 
 export interface ProjectsListParams {
@@ -23,7 +29,7 @@ export interface ProjectsListParams {
 }
 
 export interface ProjectsListResponse {
-  projects: Project[]
+  projects: ProjectSummary[]
   pagination: {
     total: number
     limit: number

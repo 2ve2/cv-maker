@@ -32,11 +32,13 @@ class ProjectService {
     const { limit, offset, order } = query;
 
     return await Promise.all([
+      // List view only needs card metadata, not the full CV content.
       db
         .select({
           id: project.id,
           title: project.title,
-          content: project.content,
+          template: sql<string>`${project.content}->>'template'`,
+          jobTitle: sql<string | null>`${project.content}->'data'->'personal'->>'jobTitle'`,
           createdAt: project.createdAt,
         })
         .from(project)

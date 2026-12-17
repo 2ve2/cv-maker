@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { SiteHeader } from '@/components/SiteHeader'
 import { projectsService } from '@/lib/projectsService'
 import { getTemplate } from '@/components/templates/registry'
-import { type CVData, type TemplateId, emptyCV } from '@/types/cv'
+import { emptyCV } from '@/types/cv'
 import { exportElementToPdf } from '@/lib/pdf'
 import { Download, Loader2, ArrowLeft } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -21,8 +21,8 @@ export function CVViewPage() {
 
   const project = data?.result.project
 
-  const template: TemplateId = (project?.content?.template as TemplateId) || 'dark'
-  const cvData: CVData = (project?.content?.data as unknown as CVData) || emptyCV().data
+  const template = project?.content.template ?? 'dark'
+  const cvData = project?.content.data ?? emptyCV().data
   const Template = getTemplate(template).Component
 
   const handleExport = async () => {
