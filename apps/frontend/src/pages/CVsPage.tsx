@@ -2,7 +2,10 @@ import { Link } from 'react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { SiteHeader } from '@/components/SiteHeader'
 import { projectsService } from '@/lib/projectsService'
-import { FileText, Loader2, Search } from 'lucide-react'
+import { getApiErrorMessage } from '@/lib/apiClient'
+import { editTokens } from '@/lib/editTokens'
+import { getTemplate } from '@/components/templates/registry'
+import { Loader2, Search } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { useState, useEffect, useRef, useCallback } from 'react'
 
@@ -47,6 +50,7 @@ export function CVsPage() {
   })
 
   const projects = data?.pages.flatMap((page) => page.result.projects) ?? []
+  const [ownIds] = useState(() => editTokens.ids())
 
   // Infinite scroll
   useEffect(() => {
@@ -88,7 +92,7 @@ export function CVsPage() {
 
         {error && (
           <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-            {error instanceof Error ? error.message : 'Failed to load projects'}
+            {getApiErrorMessage(error, "Couldn't load published CVs.")}
           </div>
         )}
 
@@ -112,25 +116,40 @@ export function CVsPage() {
 
         {projects.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {projects.map((p) => (
-              <Link
-                key={p.id}
-                to={`/cv/${p.id}`}
-                className="group rounded-xl border border-border bg-card p-4 hover:border-primary/60 transition flex items-start gap-3"
-              >
-                <div className="h-10 w-10 shrink-0 rounded-lg bg-[image:var(--gradient-primary)] flex items-center justify-center text-primary-foreground">
-                  <FileText className="h-5 w-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold truncate group-hover:text-primary transition">
-                    {p.title}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {formatDistanceToNow(new Date(p.createdAt), { addSuffix: true })}
-                  </p>
-                </div>
-              </Link>
-            ))}
+            {projects.map((p) => {
+              const template = getTemplate(p.template)
+              return (
+                <Link
+                  key={p.id}
+                  to={`/cv/${p.id}`}
+                  className="group rounded-xl border border-border bg-card p-4 hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition flex items-start gap-3"
+                >
+                  <div
+                    className="h-12 w-10 shrink-0 rounded-md ring-1 ring-border"
+                    style={{ background: template.preview }}
+                    aria-hidden
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-semibold truncate group-hover:text-primary transition">
+                        {p.title}
+                      </p>
+                      {ownIds.has(p.id) && (
+                        <span className="shrink-0 rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-accent-foreground">
+                          Yours
+                        </span>
+                      )}
+                    </div>
+                    {p.jobTitle && (
+                      <p className="text-xs text-foreground/80 truncate mt-0.5">{p.jobTitle}</p>
+                    )}
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {template.name} · {formatDistanceToNow(new Date(p.createdAt), { addSuffix: true })}
+                    </p>
+                  </div>
+                </Link>
+              )
+            })}
           </div>
         )}
 
