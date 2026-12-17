@@ -7,22 +7,21 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "typecheck": "tsc --noEmit"
   },
   "module": "index.ts",
   "type": "module",
   "private": true,
   "devDependencies": {
-    "@types/bun": "latest",
-    "dotenv": "^17.3.1"
-  },
-  "peerDependencies": {
-    "typescript": "^5"
+    "@types/bun": "^1.4.5",
+    "dotenv": "^17.3.1",
+    "drizzle-kit": "^0.31.9",
+    "typescript": "^6.0.3"
   },
   "dependencies": {
-    "@neondatabase/serverless": "neondatabase/serverless",
+    "@neondatabase/serverless": "^1.2.2",
     "@paralleldrive/cuid2": "^3.3.0",
-    "drizzle-kit": "^0.31.9",
     "drizzle-orm": "^0.45.1",
     "hono": "^4.12.8",
     "zod": "^4.3.6"
