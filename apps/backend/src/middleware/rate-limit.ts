@@ -1,121 +1,84 @@
 /**
- * Rate limiting middleware
- * Implements sliding window rate limiting to prevent abuse
- * Compatible with Cloudflare Workers (no global-scope timers)
+ * Rate limiting middleware.
+ *
+ * In production on Cloudflare Workers, requests are counted by the
+ * Workers Rate Limiting binding (`RATE_LIMITER` in wrangler.jsonc), which
+ * is shared across isolates. When the binding is absent (local Bun dev,
+ * tests), an in-memory sliding window is used instead.
  */
 
 import type { Context, Next } from "hono";
 import { HTTPException } from "hono/http-exception";
 
-interface RateLimitEntry {
-	requests: number[];
-	windowStart: number;
+const MESSAGE = "Too many requests. Please try again later.";
+
+/** Subset of the Workers Rate Limiting binding we rely on. */
+export interface RateLimitBinding {
+	limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
-interface RateLimitOptions {
+interface SlidingWindowOptions {
 	windowMs: number;
 	maxRequests: number;
-	message?: string;
+	maxKeys?: number;
 }
 
-class RateLimiter {
-	private store = new Map<string, RateLimitEntry>();
-	private maxEntries = 10000;
-	private lastCleanup = 0;
-	private cleanupIntervalMs = 60_000;
+export class SlidingWindowLimiter {
+	private store = new Map<string, number[]>();
+	private readonly maxKeys: number;
 
-	constructor(public options: RateLimitOptions) {}
+	constructor(private readonly options: SlidingWindowOptions) {
+		this.maxKeys = options.maxKeys ?? 10_000;
+	}
 
-	private maybeCleanup() {
-		const now = Date.now();
-		if (now - this.lastCleanup < this.cleanupIntervalMs) return;
-		this.lastCleanup = now;
-
+	/** Records a request for `key` and returns whether it is allowed. */
+	check(key: string, now = Date.now()): boolean {
 		const cutoff = now - this.options.windowMs;
+		const recent = (this.store.get(key) ?? []).filter((t) => t > cutoff);
 
-		if (this.store.size > this.maxEntries) {
-			const entriesToDelete = this.store.size - this.maxEntries + 1000;
-			let deleted = 0;
-
-			for (const [key, entry] of this.store.entries()) {
-				if (deleted >= entriesToDelete) break;
-				if (entry.windowStart < cutoff - this.options.windowMs) {
-					this.store.delete(key);
-					deleted++;
-				}
-			}
-		}
-
-		for (const [key, entry] of this.store.entries()) {
-			entry.requests = entry.requests.filter((timestamp) => timestamp > cutoff);
-			if (entry.requests.length === 0) {
-				this.store.delete(key);
-			}
-		}
-	}
-
-	private getClientId(c: Context): string {
-		const cfConnectingIp = c.req.header("cf-connecting-ip");
-		const forwarded = c.req.header("x-forwarded-for");
-		const realIp = c.req.header("x-real-ip");
-		let clientId: string;
-
-		if (cfConnectingIp) {
-			clientId = cfConnectingIp;
-		} else if (forwarded) {
-			clientId = forwarded.split(",")[0].trim();
-		} else if (realIp) {
-			clientId = realIp;
-		} else {
-			try {
-				const url = new URL(c.req.url);
-				clientId = (url.hostname && url.hostname !== "localhost") ? url.hostname : "127.0.0.1";
-			} catch {
-				clientId = "127.0.0.1";
-			}
-		}
-
-		// Hash to prevent memory exhaustion from too many unique keys
-		let hash = 0;
-		for (let i = 0; i < clientId.length; i++) {
-			hash = ((hash << 5) - hash + clientId.charCodeAt(i)) & hash;
-		}
-		return Math.abs(hash).toString();
-	}
-
-	checkLimit(c: Context): boolean {
-		this.maybeCleanup();
-
-		const clientId = this.getClientId(c);
-		const now = Date.now();
-		const windowStart = now - this.options.windowMs;
-
-		let entry = this.store.get(clientId);
-		if (!entry) {
-			entry = { requests: [], windowStart: now };
-			this.store.set(clientId, entry);
-		}
-
-		entry.requests = entry.requests.filter((timestamp) => timestamp > windowStart);
-
-		if (entry.requests.length >= this.options.maxRequests) {
+		if (recent.length >= this.options.maxRequests) {
+			this.store.set(key, recent);
 			return false;
 		}
 
-		entry.requests.push(now);
+		recent.push(now);
+		// Re-insert so Map iteration order reflects recency for eviction.
+		this.store.delete(key);
+		this.store.set(key, recent);
+		this.evict();
 		return true;
+	}
+
+	get size() {
+		return this.store.size;
+	}
+
+	private evict() {
+		while (this.store.size > this.maxKeys) {
+			const oldest = this.store.keys().next().value;
+			if (oldest === undefined) break;
+			this.store.delete(oldest);
+		}
 	}
 }
 
-const rateLimiter = new RateLimiter({
+export function getClientKey(c: Context): string {
+	const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+	return c.req.header("cf-connecting-ip") || forwarded || c.req.header("x-real-ip") || "unknown";
+}
+
+const memoryLimiter = new SlidingWindowLimiter({
 	windowMs: 15 * 60 * 1000, // 15 minutes
 	maxRequests: 500,
-	message: "Too many requests. Please try again later.",
 });
 
-export const rateLimitMiddleware = async (c: Context, next: Next) => {
-	if (!rateLimiter.checkLimit(c)) {
-		throw new HTTPException(429, { message: rateLimiter.options.message });
+export const rateLimitMiddleware = async (c: Context<{ Bindings: { RATE_LIMITER?: RateLimitBinding } }>, next: Next) => {
+	const key = getClientKey(c);
+	const binding = c.env?.RATE_LIMITER;
+	const allowed = binding ? (await binding.limit({ key })).success : memoryLimiter.check(key);
+
+	if (!allowed) {
+		throw new HTTPException(429, { message: MESSAGE });
 	}
 	await next();
 };
