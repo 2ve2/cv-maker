@@ -30,6 +30,7 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-solid: var(--destructive-solid);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -57,6 +58,8 @@
   --accent-foreground: oklch(0.97 0.005 280);
   --destructive: oklch(0.62 0.22 25);
   --destructive-foreground: oklch(0.97 0.005 280);
+  /* Filled destructive buttons: darker so white text clears 4.5:1 */
+  --destructive-solid: oklch(0.54 0.2 25);
   --border: oklch(0.30 0.02 280);
   --input: oklch(0.26 0.02 280);
   --ring: oklch(0.68 0.22 295);
