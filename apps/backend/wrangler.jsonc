@@ -3,9 +3,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-04-26",
   "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "api.cv.lord2ve.tech", "custom_domain": true }],
   "vars": {
     "NODE_ENV": "production",
-    "ALLOWED_ORIGINS": "https://cv.bdalrhmnmtwq53.workers.dev,https://cv-maker-2cl.pages.dev"
+    "ALLOWED_ORIGINS": "https://cv.lord2ve.tech,https://cv.bdalrhmnmtwq53.workers.dev,https://cv-maker-2cl.pages.dev"
   },
   // Shared across isolates; see src/middleware/rate-limit.ts.
   "ratelimits": [

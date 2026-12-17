@@ -1,6 +1,7 @@
 {
   "name": "cv",
   "compatibility_date": "2026-09-16",
+  "routes": [{ "pattern": "cv.lord2ve.tech", "custom_domain": true }],
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application"
