@@ -56,6 +56,10 @@ Loaded from `apps/backend/.env` and validated with Zod at startup (`src/config/e
 | Variable | Required | Description |
 |---|---|---|
 | `DATABASE_URL` | Yes | Neon PostgreSQL connection string, e.g. `postgresql://user:password@host/database?sslmode=require` |
+| `ALLOWED_ORIGINS` | No | Comma-separated frontend origins for CORS. Defaults to `http://localhost:5173,http://localhost:4173` |
+| `NODE_ENV` | No | `production` enables the HSTS header (set in `wrangler.jsonc`) |
+
+On Workers, `DATABASE_URL` is a secret and the others are `vars` in `wrangler.jsonc`.
 
 ## 📜 Scripts
 
@@ -68,6 +72,8 @@ Loaded from `apps/backend/.env` and validated with Zod at startup (`src/config/e
 | `bun run db:migrate` | Apply generated migrations |
 | `bun run db:push` | Push the schema directly to the database |
 | `bun run db:studio` | Open Drizzle Studio (database GUI) |
+| `bun run typecheck` | Type-check with `tsc` |
+| `bun run test` | Run unit and route tests (`bun test`) |
 
 ## 🔌 API Endpoints
 
@@ -76,7 +82,15 @@ Loaded from `apps/backend/.env` and validated with Zod at startup (`src/config/e
 | `GET` | `/` | Health check — status + timestamp | `200` |
 | `GET` | `/api/projects` | List projects (paginated, searchable) | `200` |
 | `GET` | `/api/projects/:id` | Get a single project by its cuid2 ID | `200` |
-| `POST` | `/api/projects` | Create a new project | `201` |
+| `POST` | `/api/projects` | Publish a CV; returns the project and a one-time `editToken` | `201` |
+| `PUT` | `/api/projects/:id` | Replace a CV (requires its edit token) | `200` |
+| `DELETE` | `/api/projects/:id` | Delete a CV (requires its edit token) | `200` |
+
+The list endpoint returns card metadata only (`id`, `title`, `template`, `jobTitle`, `createdAt`); fetch `/api/projects/:id` for the full CV.
+
+### Edit tokens
+
+`POST` responds with `result.editToken`. Send it as `Authorization: Bearer <editToken>` on `PUT` and `DELETE`. Missing token → `401`, wrong token → `403`, unknown id → `404`. Only a SHA-256 hash of the token is stored. CVs created before edit tokens existed can't be edited.
 
 ### Query parameters — `GET /api/projects`
 
@@ -87,12 +101,12 @@ Loaded from `apps/backend/.env` and validated with Zod at startup (`src/config/e
 | `order` | `"asc"` \| `"desc"` | `"desc"` | Order by creation date |
 | `qTitle` | string | — | Case-insensitive title search |
 
-### Request body — `POST /api/projects`
+### Request body — `POST` and `PUT /api/projects`
 
 | Field | Type | Rules |
 |---|---|---|
-| `title` | `string` | Required, 1–255 characters |
-| `content` | `object` | Required, any JSON object (the CV data) |
+| `title` | `string` | Required, 1–120 characters (trimmed) |
+| `content` | `object` | Required, `{ template, data }` validated by `CVContentSchema` in `packages/shared` (known template id, field length limits, list size caps; unknown keys are dropped) |
 
 ### Response format
 
@@ -111,9 +125,11 @@ Loaded from `apps/backend/.env` and validated with Zod at startup (`src/config/e
 | Column | Type | Description |
 |---|---|---|
 | `id` | `text` (PK) | Unique cuid2 identifier |
-| `title` | `text` | Project title (1–255 chars) |
-| `content` | `jsonb` | CV data as flexible JSON |
+| `title` | `text` | Project title (1–120 chars) |
+| `content` | `jsonb` | CV document (`{ template, data }`) |
+| `edit_token_hash` | `text` (nullable) | SHA-256 of the author's edit token |
 | `created_at` | `timestamp` | Auto-set creation time |
+| `updated_at` | `timestamp` (nullable) | Last edit time |
 
 **Indexes:** `idx_project_created_at`, `idx_project_title`
 
@@ -133,11 +149,11 @@ The Worker is configured in `wrangler.jsonc` — name `cv-makers-backend`, entry
 ```bash
 cd apps/backend
 wrangler login
-wrangler secret put DATABASE_URL   # paste your Neon connection string (one-time)
-wrangler deploy
+bunx wrangler secret put DATABASE_URL   # paste your Neon connection string (one-time)
+bunx wrangler deploy
 ```
 
-CORS origins are allow-listed in `src/index.ts` — update this list to match your Pages deployment domain (localhost origins are already included for local development).
+CORS origins come from `ALLOWED_ORIGINS` in `wrangler.jsonc`; add every domain the frontend is served from. Requests are rate-limited per client IP by the `RATE_LIMITER` binding (60/min); under Bun an in-memory sliding window (500 per 15 min) is used instead.
 
 ## 📁 Project Structure
 

@@ -9,7 +9,8 @@ The React 19 SPA behind CV Maker — a real-time résumé editor with seven temp
 - 🎨 **7 CV templates** — switch styles without losing content
 - ✏️ **Real-time editor** — live preview as you type
 - 📄 **PDF export** — instant download via jsPDF
-- 🔗 **Public links** — share any saved CV with a URL
+- 🔗 **Public gallery** — publish a CV, share its link, browse others for inspiration
+- ✏️ **Edit or delete later** — from the browser that published it, no account needed
 - 📱 **Responsive** — desktop, tablet, and mobile
 
 ## 🛠️ Tech Stack
@@ -48,7 +49,7 @@ bun dev
 
 The dev server starts at `http://localhost:5173`.
 
-**Pairing with the local backend:** by default `src/lib/apiClient.ts` calls the deployed API configured in `API_BASES`. To develop against the backend in `../backend`, set `API_BASES[0]` to `http://localhost:3000` and start it with `bun run dev:backend`.
+**Pairing with the backend:** the API base URL comes from `VITE_API_URL` and defaults to `http://localhost:3000`, so `bun run dev:backend` is all you need locally. Production builds read `.env.production`; override locally in `.env.local` (see `.env.example`).
 
 ## 📜 Scripts
 
@@ -58,6 +59,7 @@ The dev server starts at `http://localhost:5173`.
 | `bun run build` | Type-check (`tsc -b`) + production build |
 | `bun run lint` | Run ESLint |
 | `bun run preview` | Preview the production build locally |
+| `bun run deploy` | Build and deploy to Cloudflare Workers (Static Assets) |
 
 ## 🎨 Templates
 

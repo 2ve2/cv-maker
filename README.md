@@ -14,7 +14,7 @@
 
 </div>
 
-CV Maker is a full-stack résumé builder with a real-time editor, seven professionally designed templates, and one-click PDF export. Everything runs on Cloudflare's global edge — the SPA on Pages, the API on Workers, with serverless Neon Postgres behind it — so it's fast everywhere and costs nothing to host.
+CV Maker is a full-stack résumé builder with a real-time editor, seven professionally designed templates, and one-click PDF export. Everything runs on Cloudflare's global edge — the SPA and the API each on Workers, with serverless Neon Postgres behind it — so it's fast everywhere and costs nothing to host.
 
 ## ✨ Features
 
@@ -30,16 +30,16 @@ Seven hand-crafted templates, all rendering from the same CV data — switch sty
 | **Vibrant** | Colorful and creative design |
 | **ATS** | Applicant-tracking-system friendly single column |
 
-Plus a real-time editor with live preview, instant PDF export, and public share links for every saved CV — no account required.
+Plus a real-time editor with live preview, instant PDF export, and a public gallery of published CVs to browse for inspiration — no account required. Authors can edit or delete what they published from the same browser (an edit token is kept locally; no sign-up).
 
 ## 🏗️ Architecture
 
-A Bun-workspaces monorepo with two independently deployable apps:
+A Bun-workspaces monorepo with two independently deployable apps and a shared package:
 
 ```
   Browser
     │
-    ├── static SPA ──────►  Cloudflare Pages  ·  apps/frontend
+    ├── static SPA ──────►  Cloudflare Workers (Static Assets)  ·  apps/frontend
     │                       React 19 · Vite · Tailwind CSS
     │
     └── REST · JSON ─────►  Cloudflare Workers  ·  apps/backend
@@ -48,7 +48,7 @@ A Bun-workspaces monorepo with two independently deployable apps:
                                   └── SQL over HTTPS ──►  Neon PostgreSQL
 ```
 
-The frontend talks to the backend through a single axios client (`apps/frontend/src/lib/apiClient.ts`) pointing at the deployed Worker. The backend validates every request with Zod, applies rate limits and security headers, and persists CV projects to Neon Postgres via Drizzle ORM.
+The frontend talks to the backend through a single axios client (`apps/frontend/src/lib/apiClient.ts`) whose base URL comes from `VITE_API_URL`. The CV document schema lives in `packages/shared`: the frontend derives its types from it and the backend validates every published CV against it. The backend also applies rate limits and security headers, and persists CV projects to Neon Postgres via Drizzle ORM.
 
 ## 🛠️ Tech Stack
 
@@ -60,7 +60,7 @@ The frontend talks to the backend through a single axios client (`apps/frontend/
 | **Styling** | [Tailwind CSS 4](https://tailwindcss.com) + Radix UI | — |
 | **Build** | [Vite 8](https://vite.dev) | Wrangler (bundles at deploy) |
 | **Data** | TanStack Query · axios | [Drizzle ORM](https://orm.drizzle.team) · [Zod](https://zod.dev) · [Neon Postgres](https://neon.tech) |
-| **Hosting** | Cloudflare Pages | Cloudflare Workers |
+| **Hosting** | Cloudflare Workers (Static Assets) | Cloudflare Workers |
 
 ## 🚀 Quick Start
 
@@ -88,11 +88,13 @@ bun run dev
 | `http://localhost:5173` | Frontend (Vite dev server) |
 | `http://localhost:3000` | Backend (Hono API) |
 
-The only environment variable the monorepo needs:
+Environment variables:
 
 | Variable | Location | Description |
 |---|---|---|
-| `DATABASE_URL` | `apps/backend/.env` | Neon PostgreSQL connection string, e.g. `postgresql://user:password@host/database?sslmode=require` |
+| `DATABASE_URL` | `apps/backend/.env` | **Required.** Neon PostgreSQL connection string, e.g. `postgresql://user:password@host/database?sslmode=require` |
+| `ALLOWED_ORIGINS` | `apps/backend/.env` | Comma-separated frontend origins for CORS. Defaults to `http://localhost:5173,http://localhost:4173` |
+| `VITE_API_URL` | `apps/frontend/.env.local` | Backend base URL. Defaults to `http://localhost:3000`; production builds read `apps/frontend/.env.production` |
 
 <details>
 <summary>Other useful scripts</summary>
@@ -103,45 +105,60 @@ The only environment variable the monorepo needs:
 | `bun run dev:backend` | Backend dev server only |
 | `bun run build:frontend` | Type-check + production build |
 | `bun run build:backend` | No-op — `wrangler deploy` bundles the Worker directly |
+| `bun run check` | Type-check, lint, test, and build everything (what CI runs) |
+| `bun run test` | Run the backend and shared-package tests |
 
 </details>
 
-> By default the frontend calls the deployed API configured in `API_BASES` (`apps/frontend/src/lib/apiClient.ts`). To pair it with your local backend, point `API_BASES[0]` at `http://localhost:3000`.
+> In development the frontend calls `http://localhost:3000`, so `bun run dev` pairs the two apps with no extra setup.
 
 ## 📦 Deployment
 
-Each app deploys independently to Cloudflare.
+Each app deploys independently to Cloudflare Workers. You need [Wrangler](https://developers.cloudflare.com/workers/wrangler/) (`bunx wrangler login`).
 
-### Frontend → Cloudflare Pages
+### 1. Database
 
-Connect the repo in the Cloudflare dashboard (**Workers & Pages → Create → Pages → Git**) with:
-
-| Setting | Value |
-|---|---|
-| Root directory | `apps/frontend` |
-| Build command | `bun run build` |
-| Build output directory | `dist` |
-
-Or deploy from the CLI:
-
-```bash
-cd apps/frontend
-bun run build
-wrangler pages deploy dist
-```
-
-`public/_redirects` already contains the SPA fallback (`/* /index.html 200`).
-
-### Backend → Cloudflare Workers
+Apply schema changes to your Neon database before deploying a backend that needs them:
 
 ```bash
 cd apps/backend
-wrangler login
-wrangler secret put DATABASE_URL   # paste your Neon connection string
-wrangler deploy
+DATABASE_URL='postgresql://…' bun run db:push
 ```
 
-Configuration lives in `apps/backend/wrangler.jsonc` (Worker name `cv-makers-backend`, entry `src/index.ts`, `nodejs_compat` enabled). Note that CORS origins are allow-listed in `apps/backend/src/index.ts` — update this list to match your Pages deployment domain.
+`db:push` is safe for databases first created with `db:push`; the edit-token columns are nullable, so existing CVs keep working (they stay read-only).
+
+### 2. Backend → Workers
+
+```bash
+cd apps/backend
+bunx wrangler secret put DATABASE_URL   # one-time
+bunx wrangler deploy
+```
+
+`apps/backend/wrangler.jsonc` sets `ALLOWED_ORIGINS` (add every domain the frontend is served from), `NODE_ENV=production` (enables HSTS), and a [Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) allowing 60 requests per minute per IP.
+
+### 3. Frontend → Workers (Static Assets)
+
+Set `VITE_API_URL` in `apps/frontend/.env.production` to the backend URL, then:
+
+```bash
+cd apps/frontend
+bun run deploy   # vite build + wrangler deploy
+```
+
+`apps/frontend/wrangler.jsonc` serves `dist/` with single-page-application fallback.
+
+### Custom domain
+
+1. Add the domain to your Cloudflare account (its nameservers must point to Cloudflare).
+2. Attach it to each Worker, either in the dashboard (**Worker → Settings → Domains & Routes → Add → Custom domain**) or with a `routes` entry in that app's `wrangler.jsonc`:
+
+   ```jsonc
+   "routes": [{ "pattern": "cv.example.com", "custom_domain": true }]
+   ```
+
+   A common split is `cv.example.com` for the frontend and `api.cv.example.com` for the backend.
+3. Point `VITE_API_URL` at the API domain, add the frontend domain to `ALLOWED_ORIGINS`, and redeploy both apps.
 
 ## 📁 Project Structure
 
@@ -149,7 +166,7 @@ Configuration lives in `apps/backend/wrangler.jsonc` (Worker name `cv-makers-bac
 cv-maker/
 ├── apps/
 │   ├── frontend/               # React 19 + Vite + Tailwind CSS
-│   │   ├── public/             # Static assets + Pages SPA fallback
+│   │   ├── public/             # Static assets
 │   │   └── src/
 │   │       ├── components/     # CVEditor, SiteHeader, templates/, ui/
 │   │       ├── pages/          # Home, Editor, CVs, CV view, 404
@@ -163,7 +180,10 @@ cv-maker/
 │           ├── middleware/     # Rate limit, payload limit, security headers
 │           ├── routes/         # /api/projects handlers
 │           ├── services/       # Business logic & queries
-│           └── types/          # Zod schemas
+│           └── types/          # Request schemas
+├── packages/
+│   └── shared/                 # CV document Zod schema + types (used by both apps)
+├── .github/workflows/ci.yml    # Type-check, lint, test, build
 ├── package.json                # Workspace root + convenience scripts
 ├── bun.lock                    # Single lockfile for the monorepo
 └── README.md
