@@ -37,7 +37,7 @@ then `node scripts/render-pdf.mjs examples/example-cv.json`.
 | Path | What |
 |---|---|
 | `skill/` | `SKILL.md`, references, the example CV, and the pinned `package.json` and lock, copied as-is |
-| `src/` | The scripts: `render-pdf.ts`, `publish.ts`, `cv-file.ts` (reads and checks CV files) and `renderer-build.ts` (builds the template page on first use) |
+| `src/` | The scripts. `render-pdf.ts` and `publish.ts` are the entry points; they load `render-pdf-main.ts` and `publish-main.ts` through `cli.ts`, which needs no npm library, so a missing install gets setup steps instead of a stack trace. `cv-file.ts` reads and checks CV files; `renderer-build.ts` builds the template page on first use |
 | `renderer/` | The page printed to PDF. `main.tsx` renders a template and splits the CV into A4 pages so no entry is cut in half |
 | `build.ts` | Copies everything into the skill folder and zips it |
 

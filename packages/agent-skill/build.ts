@@ -66,11 +66,14 @@ await rm(zipPath, { force: true })
 // 1. The scripts the agent runs, plus the CV format they check files against.
 const scripts = path.join(out, 'scripts')
 const scriptImports = {
+  './cli': './cli.mjs',
   './cv-file': './cv-file.mjs',
+  './render-pdf-main': './render-pdf-main.mjs',
+  './publish-main': './publish-main.mjs',
   './renderer-build': './renderer-build.mjs',
   '@cv-maker/shared': './cv-schema.mjs',
 }
-for (const name of ['render-pdf', 'publish', 'cv-file', 'renderer-build']) {
+for (const name of ['render-pdf', 'render-pdf-main', 'publish', 'publish-main', 'cli', 'cv-file', 'renderer-build']) {
   await convert(path.join(root, 'src', `${name}.ts`), path.join(scripts, `${name}.mjs`), scriptImports)
 }
 await convert(path.join(repo, 'packages/shared/src/cv.ts'), path.join(scripts, 'cv-schema.mjs'), {})

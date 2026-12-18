@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { CVContentSchema, CV_TITLE_MAX, type CVContent } from '@cv-maker/shared'
 import { z } from 'zod'
+import { UsageError } from './cli'
 
 /**
  * The file the agent writes: the same `{ template, data }` content the site
@@ -13,7 +14,7 @@ export const CVFileSchema = CVContentSchema.extend({
 
 export type CVFile = z.infer<typeof CVFileSchema>
 
-export class UsageError extends Error {}
+export { UsageError }
 
 export async function loadCVFile(filePath: string): Promise<CVFile> {
   let raw: string

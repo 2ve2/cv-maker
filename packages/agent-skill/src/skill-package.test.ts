@@ -26,9 +26,13 @@ async function shippedImports(): Promise<Set<string>> {
   const found = new Set<string>()
   for (const file of files) {
     const source = await readFile(file, 'utf8')
-    // Static `import ... from 'x'` and dynamic `import('x')` alike.
-    for (const [, kind, specifier] of source.matchAll(/\bimport\s*(type\s)?[^'"]*?['"]([^'"]+)['"]/g)) {
-      if (kind) continue // type-only imports are removed when the skill is built
+    const statics = source.matchAll(/^import\s+(type\s)?[^;]*?\bfrom\s+'([^']+)'/gm)
+    const dynamics = source.matchAll(/\bimport\(\s*'([^']+)'\s*\)/g)
+    const specifiers = [
+      ...[...statics].filter(([, type]) => !type).map(([, , specifier]) => specifier), // type imports are removed when the skill is built
+      ...[...dynamics].map(([, specifier]) => specifier),
+    ]
+    for (const specifier of specifiers) {
       if (specifier.startsWith('.') || specifier.startsWith('node:')) continue
       if (specifier.startsWith('@/') || specifier === '@cv-maker/shared') continue // copied into the skill
       const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]
