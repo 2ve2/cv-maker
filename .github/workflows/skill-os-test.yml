@@ -1,0 +1,72 @@
+# Temporary: runs the agent skill on Windows, macOS and Linux. Removed after use.
+name: Skill OS test
+
+on:
+  push:
+    branches: [claude/gifted-shannon-1niek2]
+
+permissions:
+  contents: read
+
+jobs:
+  skill:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        node: [20, 22]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd packages/agent-skill build
+      - name: Unzip the skill as a user would
+        run: |
+          mkdir -p "$RUNNER_TEMP/skills" "$RUNNER_TEMP/work/out"
+          cd "$RUNNER_TEMP/skills" && unzip -q "$GITHUB_WORKSPACE/packages/agent-skill/dist/cv-maker-skill.zip" -d cv-maker
+          cp -r "$GITHUB_WORKSPACE/.github/skill-os-test/fixtures" "$RUNNER_TEMP/work/"
+          node --version
+      - name: Message before installing
+        run: |
+          cd "$RUNNER_TEMP/work"
+          out=$(node "$RUNNER_TEMP/skills/cv-maker/scripts/render-pdf.mjs" fixtures/short.json 2>&1) && exit 1
+          echo "$out"
+          echo "$out" | grep -q "npm ci"
+      - name: Install as SKILL.md says
+        run: |
+          (cd "$RUNNER_TEMP/skills/cv-maker" && npm ci)
+          (cd "$RUNNER_TEMP/skills/cv-maker" && npx playwright install chromium)
+      - name: Render every fixture in every template
+        run: |
+          cd "$RUNNER_TEMP/work"
+          fail=0
+          for f in short long tiny empty arabic maxlen photo-url; do
+            for t in modern dark classic minimal executive vibrant ats; do
+              node "$RUNNER_TEMP/skills/cv-maker/scripts/render-pdf.mjs" fixtures/$f.json -t $t -o out/$f-$t.pdf || { echo "FAIL $f $t"; fail=1; }
+            done
+          done
+          exit $fail
+      - name: Check the PDFs
+        run: |
+          pip install -q pypdf==6.1.1
+          python "$GITHUB_WORKSPACE/.github/skill-os-test/check.py" "$RUNNER_TEMP/work"
+      - name: Publish script on this OS
+        working-directory: packages/agent-skill
+        run: PUBLISH_SCRIPT="$RUNNER_TEMP/skills/cv-maker/scripts/publish.mjs" bun test src/publish.test.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdfs-${{ matrix.os }}-node${{ matrix.node }}
+          path: ${{ runner.temp }}/work/out
