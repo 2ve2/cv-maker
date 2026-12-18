@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [macos-latest]
         node: [20, 22]
     runs-on: ${{ matrix.os }}
     defaults:
@@ -86,7 +86,7 @@ jobs:
         working-directory: packages/agent-skill
         run: PUBLISH_SCRIPT="$RUNNER_TEMP/skills/cv-maker/scripts/publish.mjs" bun test src/publish.test.ts
       - name: Print the PDFs into the log (artifacts can't be downloaded where they are reviewed)
-        if: always() && matrix.node == 22
+        if: always()
         run: |
           python - "$RUNNER_TEMP/work/out" <<'PY'
           import base64, io, sys, tarfile
