@@ -52,8 +52,11 @@ function rewriteImports(js: string, file: string, map: Record<string, string>): 
   })
 }
 
+/** Reads a text file with Unix line endings, whatever git checked out. */
+const readText = async (file: string) => (await readFile(file, 'utf8')).replace(/\r\n/g, '\n')
+
 async function convert(from: string, to: string, map: Record<string, string>) {
-  const source = await readFile(from, 'utf8')
+  const source = await readText(from)
   const js = await prettier.format(rewriteImports(stripTypes(source, from), from, map), PRETTIER)
   if (/\bimport\s+type\b|\bexport\s+type\b/.test(js)) throw new Error(`${from}: a type import was left in`)
   await mkdir(path.dirname(to), { recursive: true })
@@ -99,7 +102,7 @@ for (const file of await readdir(templatesDir)) {
 }
 // The theme without its two @import lines: renderer.css imports Tailwind
 // itself, and tw-animate-css is left out because no template animates.
-const theme = await readFile(path.join(repo, 'apps/frontend/src/index.css'), 'utf8')
+const theme = await readText(path.join(repo, 'apps/frontend/src/index.css'))
 const themeImports = /^@import "(tailwindcss|tw-animate-css)";\n/gm
 if ((theme.match(themeImports) ?? []).length !== 2) {
   throw new Error('apps/frontend/src/index.css changed its imports; update build.ts')

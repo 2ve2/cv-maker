@@ -9,7 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      - run: bun run --cwd packages/agent-skill build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skill-zip
+          path: packages/agent-skill/dist/cv-maker-skill.zip
+
   skill:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -31,11 +46,14 @@ jobs:
         with:
           python-version: '3.12'
       - run: bun install --frozen-lockfile
-      - run: bun run --cwd packages/agent-skill build
+      - uses: actions/download-artifact@v4
+        with:
+          name: skill-zip
+          path: ${{ runner.temp }}/zip
       - name: Unzip the skill as a user would
         run: |
           mkdir -p "$RUNNER_TEMP/skills" "$RUNNER_TEMP/work/out"
-          cd "$RUNNER_TEMP/skills" && unzip -q "$GITHUB_WORKSPACE/packages/agent-skill/dist/cv-maker-skill.zip" -d cv-maker
+          cd "$RUNNER_TEMP/skills" && unzip -q "$RUNNER_TEMP/zip/cv-maker-skill.zip" -d cv-maker
           cp -r "$GITHUB_WORKSPACE/.github/skill-os-test/fixtures" "$RUNNER_TEMP/work/"
           node --version
       - name: Message before installing
