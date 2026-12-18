@@ -16,6 +16,15 @@ After publishing, the CV's id and edit token are kept next to the CV file in
 
 type Receipt = { id: string; url: string; editToken: string }
 
+class ApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
 type ApiResponse<T> = { status: boolean; message?: string; error?: string; result?: T }
 
 function receiptPath(cvPath: string) {
@@ -23,13 +32,32 @@ function receiptPath(cvPath: string) {
   return path.join(parsed.dir, `${parsed.name}.published.json`)
 }
 
-async function readReceipt(cvPath: string): Promise<Receipt> {
+/** The receipt saved next to the CV, or null if there is none. */
+async function findReceipt(cvPath: string): Promise<Receipt | null> {
   const file = receiptPath(cvPath)
+  let raw: string
   try {
-    return JSON.parse(await readFile(file, 'utf8')) as Receipt
+    raw = await readFile(file, 'utf8')
   } catch {
-    throw new UsageError(`No ${path.basename(file)} next to the CV, so there is nothing published from it to change.`)
+    return null
   }
+  try {
+    const receipt = JSON.parse(raw) as Receipt
+    if (receipt.id && receipt.url && receipt.editToken) return receipt
+  } catch {
+    // fall through
+  }
+  throw new UsageError(`${path.basename(file)} is damaged: it needs "id", "url" and "editToken".`)
+}
+
+async function readReceipt(cvPath: string): Promise<Receipt> {
+  const receipt = await findReceipt(cvPath)
+  if (!receipt) {
+    throw new UsageError(
+      `No ${path.basename(receiptPath(cvPath))} next to the CV, so there is nothing published from it to change.`,
+    )
+  }
+  return receipt
 }
 
 async function call<T>(method: string, route: string, body?: unknown, token?: string): Promise<T> {
@@ -49,10 +77,22 @@ async function call<T>(method: string, route: string, body?: unknown, token?: st
 
   const payload = (await res.json().catch(() => ({}))) as ApiResponse<T>
   if (!res.ok || !payload.status) {
-    if (res.status === 429) throw new Error('Too many requests. Wait a minute and try again.')
-    throw new Error(payload.message || payload.error || `Request failed with HTTP ${res.status}`)
+    if (res.status === 429) throw new ApiError('Too many requests. Wait a minute and try again.', 429)
+    throw new ApiError(payload.message || payload.error || `Request failed with HTTP ${res.status}`, res.status)
   }
   return payload.result as T
+}
+
+/** Says what a failed update or delete means for the CV file's receipt. */
+function explain(e: unknown, receipt: Receipt): unknown {
+  if (!(e instanceof ApiError)) return e
+  if (e.status === 404) {
+    return new UsageError(`${receipt.url} is no longer on the site. Delete the .published.json file to publish this CV again.`)
+  }
+  if (e.status === 401 || e.status === 403) {
+    return new UsageError(`The edit token in the .published.json file doesn't match ${receipt.url}, so it can't be changed from here.`)
+  }
+  return e
 }
 
 async function main() {
@@ -69,7 +109,11 @@ async function main() {
 
   if (command === 'delete') {
     const receipt = await readReceipt(cvPath)
-    await call('DELETE', `/${encodeURIComponent(receipt.id)}`, undefined, receipt.editToken)
+    try {
+      await call('DELETE', `/${encodeURIComponent(receipt.id)}`, undefined, receipt.editToken)
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw explain(e, receipt)
+    }
     await rm(receiptPath(cvPath), { force: true })
     console.log(`Deleted: ${receipt.url} is no longer published.`)
     return
@@ -83,9 +127,20 @@ async function main() {
 
   if (command === 'update') {
     const receipt = await readReceipt(cvPath)
-    await call('PUT', `/${encodeURIComponent(receipt.id)}`, body, receipt.editToken)
+    await call('PUT', `/${encodeURIComponent(receipt.id)}`, body, receipt.editToken).catch((e) => {
+      throw explain(e, receipt)
+    })
     console.log(`Updated: ${receipt.url}`)
     return
+  }
+
+  // Publishing again would make a second public copy and lose the first
+  // one's edit token, leaving it impossible to change or remove.
+  const existing = await findReceipt(cvPath)
+  if (existing) {
+    throw new UsageError(
+      `This CV is already published at ${existing.url}.\nUse "update" to change it, or "delete" to take it down first.`,
+    )
   }
 
   const created = await call<{ project: { id: string }; editToken: string }>('POST', '', body)

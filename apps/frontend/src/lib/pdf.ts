@@ -250,13 +250,9 @@ function canvasToPdfBlob(
   return pdf.output('blob')
 }
 
-/** Renders a template element to a PDF blob, the same way the site exports it. */
-export async function renderElementToPdfBlob(element: HTMLElement) {
+export async function exportElementToPdf(element: HTMLElement, fileName: string) {
   const backgroundColor = detectBackgroundColor(element)
   const { canvas, links } = await renderToCanvas(element, backgroundColor)
-  return canvasToPdfBlob(canvas, backgroundColor, links)
-}
-
-export async function exportElementToPdf(element: HTMLElement, fileName: string) {
-  createDownload(await renderElementToPdfBlob(element), fileName)
+  const pdfBlob = canvasToPdfBlob(canvas, backgroundColor, links)
+  createDownload(pdfBlob, fileName)
 }

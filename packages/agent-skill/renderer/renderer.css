@@ -3,6 +3,25 @@
 /* The templates live in the frontend app; tell Tailwind to scan them. */
 @source "../../../apps/frontend/src/components/templates";
 
+@page {
+  size: A4;
+  margin: 0;
+}
+
 html, body {
+  margin: 0;
+  padding: 0;
   background: #ffffff;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Exactly the printed page width, so the screen layout that main.tsx
+   paginates is the layout Chromium prints. */
+#cv {
+  width: 210mm;
+  /* A long unbroken word (a URL, an email) wraps instead of widening the
+     page, which would make Chromium shrink the whole page to fit. */
+  overflow-wrap: anywhere;
+  overflow: hidden;
 }

@@ -54,42 +54,40 @@ const IMAGE_TYPES: Record<string, string> = {
 }
 
 /**
- * Turns `personal.profilePhoto` into a data URL so the headless browser can
+ * Reads `personal.profilePhoto` into a data URL so the headless browser can
  * draw it without network or file access. Accepts a path (relative to the CV
- * file) or an http(s) URL. Returns a warning instead of failing.
+ * file) or an http(s) URL. The data URL is handed to the page separately,
+ * because it is longer than the photo field allows. Returns a warning
+ * instead of failing.
  */
-export async function inlineProfilePhoto(
+export async function loadProfilePhoto(
   content: CVContent,
   cvFilePath: string,
-): Promise<{ content: CVContent; warning?: string }> {
+): Promise<{ dataUrl: string; warning?: string }> {
   const photo = content.data.personal.profilePhoto.trim()
-  if (!photo || photo.startsWith('data:')) return { content }
-
-  const withPhoto = (dataUrl: string): CVContent => ({
-    ...content,
-    data: { ...content.data, personal: { ...content.data.personal, profilePhoto: dataUrl } },
-  })
-  const withoutPhoto = withPhoto('')
+  if (!photo) return { dataUrl: '' }
+  if (photo.startsWith('data:image/')) return { dataUrl: photo }
 
   try {
+    let type: string
+    let bytes: Buffer
     if (/^https?:\/\//i.test(photo)) {
-      const res = await fetch(photo)
+      const res = await fetch(photo, { signal: AbortSignal.timeout(15000) })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const type = res.headers.get('content-type')?.split(';')[0] || 'image/jpeg'
-      if (!type.startsWith('image/')) throw new Error(`not an image (${type})`)
-      const bytes = Buffer.from(await res.arrayBuffer())
-      return { content: withPhoto(`data:${type};base64,${bytes.toString('base64')}`) }
+      type = res.headers.get('content-type')?.split(';')[0].trim() || ''
+      // Some hosts send images as application/octet-stream.
+      if (!type.startsWith('image/')) {
+        type = IMAGE_TYPES[path.extname(new URL(photo).pathname).toLowerCase()] ?? type
+      }
+      bytes = Buffer.from(await res.arrayBuffer())
+    } else {
+      const photoPath = path.resolve(path.dirname(cvFilePath), photo)
+      type = IMAGE_TYPES[path.extname(photoPath).toLowerCase()] ?? ''
+      bytes = await readFile(photoPath)
     }
-
-    const photoPath = path.resolve(path.dirname(cvFilePath), photo)
-    const type = IMAGE_TYPES[path.extname(photoPath).toLowerCase()]
-    if (!type) throw new Error('unsupported image type')
-    const bytes = await readFile(photoPath)
-    return { content: withPhoto(`data:${type};base64,${bytes.toString('base64')}`) }
+    if (!type.startsWith('image/')) throw new Error(`not an image (${type || 'unknown type'})`)
+    return { dataUrl: `data:${type};base64,${bytes.toString('base64')}` }
   } catch (e) {
-    return {
-      content: withoutPhoto,
-      warning: `Profile photo skipped (${photo}): ${(e as Error).message}`,
-    }
+    return { dataUrl: '', warning: `Profile photo skipped (${photo}): ${(e as Error).message}` }
   }
 }

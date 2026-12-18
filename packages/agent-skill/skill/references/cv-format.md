@@ -23,7 +23,7 @@ default to empty. Lengths are maximum characters.
 
 | Field | Notes |
 |---|---|
-| `title` | 1–120. Name of the PDF and the gallery entry. Defaults to `CV`. |
+| `title` | 1–120. The PDF's document title and the gallery entry's name. Defaults to `CV`. |
 | `template` | One of `modern`, `dark`, `classic`, `minimal`, `executive`, `vibrant`, `ats`. See `templates.md`. |
 | `data.summary` | 3000. A short profile paragraph. |
 

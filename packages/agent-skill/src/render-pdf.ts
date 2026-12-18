@@ -1,34 +1,49 @@
 import { execSync } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { TEMPLATE_IDS, TemplateIdSchema } from '@cv-maker/shared'
-import { UsageError, inlineProfilePhoto, loadCVFile, toContent } from './cv-file'
+import { UsageError, loadCVFile, loadProfilePhoto, toContent } from './cv-file'
 
 const USAGE = `Usage: node render-pdf.mjs <cv.json> [--out <file.pdf>] [--template <id>]
 
-Renders the CV to a PDF with the same templates and export as cv.lord2ve.tech.
+Renders the CV to an A4 PDF with the templates of cv.lord2ve.tech. The PDF
+keeps real text and clickable links, so it can be searched and read by
+applicant tracking systems.
 Templates: ${TEMPLATE_IDS.join(', ')}`
 
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
+
+const PLAYWRIGHT_CLI = path.join(SCRIPT_DIR, 'node_modules', 'playwright', 'cli.js')
+
 const SETUP_HINT = `Playwright is needed to render the PDF. Install it once, then try again:
-  npm install --prefix "${path.dirname(fileURLToPath(import.meta.url))}" playwright
-  npx playwright install chromium`
+  npm install --prefix "${SCRIPT_DIR}" playwright
+  node "${PLAYWRIGHT_CLI}" install chromium`
+
+const BROWSER_HINT = `No browser found. Install Chromium for Playwright once, then try again:
+  node "${PLAYWRIGHT_CLI}" install chromium
+(Google Chrome or Microsoft Edge, if installed, is used instead.)`
+
+// About one A4 page (297 mm is 1122.5 CSS px), rounded down so a template
+// that fills the screen height (100vh) still fits on one page.
+const VIEWPORT_HEIGHT = 1122
 
 // Only the parts of Playwright this script uses.
 type Page = {
   setContent(html: string, options: { waitUntil: 'load' }): Promise<void>
   waitForFunction(fn: string, arg?: unknown, options?: { timeout: number }): Promise<unknown>
   evaluate<T>(fn: string): Promise<T>
+  emulateMedia(options: { media: 'screen' }): Promise<void>
+  pdf(options: object): Promise<Uint8Array>
   on(event: 'pageerror', handler: (error: Error) => void): void
 }
 type Browser = { newPage(options: object): Promise<Page>; close(): Promise<void> }
 type Chromium = { launch(options?: { channel?: string }): Promise<Browser> }
 
 async function loadChromium(): Promise<Chromium> {
-  const scriptDir = path.dirname(fileURLToPath(import.meta.url))
-  const bases = [path.join(scriptDir, 'x.js'), path.join(process.cwd(), 'x.js')]
+  const bases = [path.join(SCRIPT_DIR, 'x.js'), path.join(process.cwd(), 'x.js')]
   try {
     bases.push(path.join(execSync('npm root -g', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(), 'x.js'))
   } catch {
@@ -60,7 +75,12 @@ async function launch(chromium: Chromium): Promise<Browser> {
       errors.push((e as Error).message.split('\n')[0])
     }
   }
-  throw new UsageError(`Couldn't start a browser (${errors[0]}).\n${SETUP_HINT}`)
+  throw new UsageError(`Couldn't start a browser (${errors[0]}).\n${BROWSER_HINT}`)
+}
+
+/** Counts the page objects in a PDF made by Chromium. */
+function countPdfPages(pdf: Uint8Array): number {
+  return (Buffer.from(pdf).toString('latin1').match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length
 }
 
 function defaultOutPath(cvPath: string) {
@@ -90,37 +110,71 @@ async function main() {
     file.template = parsed.data
   }
 
-  const { content, warning } = await inlineProfilePhoto(toContent(file), cvPath)
-  if (warning) console.warn(warning)
+  const content = toContent(file)
+  const photo = await loadProfilePhoto(content, cvPath)
+  if (photo.warning) console.warn(photo.warning)
 
   const rendererPath = fileURLToPath(new URL('../assets/renderer.html', import.meta.url))
   const renderer = await readFile(rendererPath, 'utf8')
   // Escape "<" so CV text can't close the script tag.
-  const json = JSON.stringify(content).replace(/</g, '\\u003c')
-  const html = renderer.replace(
-    '<head>',
-    `<head><script>window.__CV_CONTENT__ = ${json};</script>`,
-  )
+  const toScript = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
+  const escapeHtml = (value: string) =>
+    value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+  // Replacement functions, not strings: "$&" or "$'" in CV text must stay as typed.
+  const html = renderer
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${escapeHtml(file.title)}</title>`)
+    .replace(
+      '<head>',
+      () =>
+        `<head><script>window.__CV_CONTENT__ = ${toScript(content)}; window.__CV_PHOTO__ = ${toScript(photo.dataUrl)};</script>`,
+    )
 
   const browser = await launch(await loadChromium())
   try {
-    const page = await browser.newPage({ viewport: { width: 1000, height: 1400 } })
+    const page = await browser.newPage({ viewport: { width: 794, height: VIEWPORT_HEIGHT } })
     const pageErrors: string[] = []
     page.on('pageerror', (error) => pageErrors.push(error.message))
 
+    // Lay out with the same CSS as on screen, then print.
+    await page.emulateMedia({ media: 'screen' })
     await page.setContent(html, { waitUntil: 'load' })
     try {
-      await page.waitForFunction('typeof window.cvMakerExportPdf === "function"', undefined, {
+      await page.waitForFunction('typeof window.cvMakerLayout === "function"', undefined, {
         timeout: 15000,
       })
     } catch {
       throw new Error(`The CV page failed to render.${pageErrors.length ? `\n${pageErrors.join('\n')}` : ''}`)
     }
-    const base64 = await page.evaluate<string>('window.cvMakerExportPdf()')
+    const print = () =>
+      page.pdf({
+        format: 'A4',
+        printBackground: true,
+        preferCSSPageSize: true,
+        margin: { top: '0', right: '0', bottom: '0', left: '0' },
+      })
+
+    const layout = (options: { minPages?: number; fill?: boolean } = {}) =>
+      page.evaluate<{ pages: number }>(`window.cvMakerLayout(${JSON.stringify(options)})`)
+
+    let { pages } = await layout()
+    let pdf = await print()
+    if (countPdfPages(pdf) !== pages) {
+      // Print layout broke a page differently than the screen layout.
+      // Stretch backgrounds over the printed page count instead.
+      ;({ pages } = await layout({ minPages: countPdfPages(pdf) }))
+      pdf = await print()
+    }
+    if (countPdfPages(pdf) !== pages) {
+      // Still off: print without stretching, which can't add a page.
+      await layout({ fill: false })
+      pdf = await print()
+    }
+    pages = countPdfPages(pdf)
 
     const outPath = path.resolve(values.out ?? defaultOutPath(cvPath))
-    await writeFile(outPath, Buffer.from(base64, 'base64'))
-    console.log(`PDF saved: ${outPath} (template: ${content.template})`)
+    await mkdir(path.dirname(outPath), { recursive: true })
+    await writeFile(outPath, pdf)
+    console.log(`PDF saved: ${outPath} (template: ${content.template}, ${pages} page${pages === 1 ? '' : 's'})`)
   } finally {
     await browser.close()
   }
