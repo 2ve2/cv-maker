@@ -1,0 +1,8 @@
+@import "../../../apps/frontend/src/index.css";
+
+/* The templates live in the frontend app; tell Tailwind to scan them. */
+@source "../../../apps/frontend/src/components/templates";
+
+html, body {
+  background: #ffffff;
+}
