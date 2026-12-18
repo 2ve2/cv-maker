@@ -1,8 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { CVContentSchema } from '@cv-maker/shared'
+import type { CVContent } from '@cv-maker/shared'
 import { getTemplate } from '@/components/templates/registry'
-import './renderer.css'
 
 /**
  * Page that scripts/render-pdf.mjs prints to PDF in a headless browser, so
@@ -32,7 +31,8 @@ const BOTTOM_GAP = 28
 /** A heading closer than this to the end of a page moves to the next one. */
 const HEADING_KEEP = 64
 
-const content = CVContentSchema.parse(window.__CV_CONTENT__)
+// render-pdf.mjs checks the content against the CV format before it gets here.
+const content = window.__CV_CONTENT__ as CVContent
 const photo = window.__CV_PHOTO__ ?? ''
 content.data.personal.profilePhoto = photo.startsWith('data:image/') ? photo : ''
 

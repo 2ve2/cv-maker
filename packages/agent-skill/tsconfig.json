@@ -13,10 +13,10 @@
     "erasableSyntaxOnly": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "types": ["bun", "vite/client"],
+    "types": ["bun"],
     "paths": {
       "@/*": ["../../apps/frontend/src/*"]
     }
   },
-  "include": ["src", "renderer", "build.ts", "vite.config.ts"]
+  "include": ["src", "renderer", "build.ts"]
 }

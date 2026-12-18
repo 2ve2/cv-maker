@@ -1,11 +1,10 @@
-import { execSync } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { TEMPLATE_IDS, TemplateIdSchema } from '@cv-maker/shared'
 import { UsageError, loadCVFile, loadProfilePhoto, toContent } from './cv-file'
+import { loadRenderer } from './renderer-build'
 
 const USAGE = `Usage: node render-pdf.mjs <cv.json> [--out <file.pdf>] [--template <id>]
 
@@ -14,16 +13,16 @@ keeps real text and clickable links, so it can be searched and read by
 applicant tracking systems.
 Templates: ${TEMPLATE_IDS.join(', ')}`
 
-const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
+const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-const PLAYWRIGHT_CLI = path.join(SCRIPT_DIR, 'node_modules', 'playwright', 'cli.js')
-
-const SETUP_HINT = `Playwright is needed to render the PDF. Install it once, then try again:
-  npm install --prefix "${SCRIPT_DIR}" playwright
-  node "${PLAYWRIGHT_CLI}" install chromium`
+const SETUP_HINT = `The skill's libraries are not installed. Install them once, then try again:
+  cd "${SKILL_DIR}"
+  npm ci
+  npx playwright install chromium`
 
 const BROWSER_HINT = `No browser found. Install Chromium for Playwright once, then try again:
-  node "${PLAYWRIGHT_CLI}" install chromium
+  cd "${SKILL_DIR}"
+  npx playwright install chromium
 (Google Chrome or Microsoft Edge, if installed, is used instead.)`
 
 // About one A4 page (297 mm is 1122.5 CSS px), rounded down so a template
@@ -42,27 +41,20 @@ type Page = {
 type Browser = { newPage(options: object): Promise<Page>; close(): Promise<void> }
 type Chromium = { launch(options?: { channel?: string }): Promise<Browser> }
 
-async function loadChromium(): Promise<Chromium> {
-  const bases = [path.join(SCRIPT_DIR, 'x.js'), path.join(process.cwd(), 'x.js')]
-  try {
-    bases.push(path.join(execSync('npm root -g', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(), 'x.js'))
-  } catch {
-    // npm not on PATH; local installs only
-  }
+/** True when `error` says an npm package the skill needs is not installed. */
+function isMissingPackage(error: unknown) {
+  const code = (error as { code?: string } | null)?.code
+  return code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND'
+}
 
-  for (const base of bases) {
-    for (const pkg of ['playwright', 'playwright-core']) {
-      try {
-        const resolved = createRequire(base).resolve(pkg)
-        const mod = await import(pathToFileURL(resolved).href)
-        const chromium = (mod.chromium ?? mod.default?.chromium) as Chromium | undefined
-        if (chromium) return chromium
-      } catch {
-        // try the next location
-      }
-    }
+async function loadChromium(): Promise<Chromium> {
+  try {
+    const { chromium } = await import('playwright')
+    return chromium as unknown as Chromium
+  } catch (e) {
+    if (isMissingPackage(e)) throw new UsageError(SETUP_HINT)
+    throw e
   }
-  throw new UsageError(SETUP_HINT)
 }
 
 async function launch(chromium: Chromium): Promise<Browser> {
@@ -89,6 +81,12 @@ function defaultOutPath(cvPath: string) {
 }
 
 async function main() {
+  // Playwright and the Tailwind CLI both need Node.js 20; on older versions
+  // npm skips their native parts and they fail with confusing errors.
+  if (Number(process.versions.node.split('.')[0]) < 20) {
+    throw new UsageError(`Making a PDF needs Node.js 20 or newer (this is Node.js ${process.versions.node}).`)
+  }
+
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -114,20 +112,32 @@ async function main() {
   const photo = await loadProfilePhoto(content, cvPath)
   if (photo.warning) console.warn(photo.warning)
 
-  const rendererPath = fileURLToPath(new URL('../assets/renderer.html', import.meta.url))
-  const renderer = await readFile(rendererPath, 'utf8')
+  let renderer: { script: string; css: string }
+  try {
+    renderer = await loadRenderer()
+  } catch (e) {
+    if (isMissingPackage(e)) throw new UsageError(SETUP_HINT)
+    throw e
+  }
   // Escape "<" so CV text can't close the script tag.
   const toScript = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
   const escapeHtml = (value: string) =>
     value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-  // Replacement functions, not strings: "$&" or "$'" in CV text must stay as typed.
-  const html = renderer
-    .replace(/<title>[^<]*<\/title>/, () => `<title>${escapeHtml(file.title)}</title>`)
-    .replace(
-      '<head>',
-      () =>
-        `<head><script>window.__CV_CONTENT__ = ${toScript(content)}; window.__CV_PHOTO__ = ${toScript(photo.dataUrl)};</script>`,
-    )
+  // Keep "</script" or "</style" inside the built code from closing its tag.
+  const inline = (code: string) => code.replace(/<\/(script|style)/gi, '<\\/$1')
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(file.title)}</title>
+<style>${inline(renderer.css)}</style>
+<script>window.__CV_CONTENT__ = ${toScript(content)}; window.__CV_PHOTO__ = ${toScript(photo.dataUrl)};</script>
+</head>
+<body>
+<div id="cv"></div>
+<script>${inline(renderer.script)}</script>
+</body>
+</html>`
 
   const browser = await launch(await loadChromium())
   try {

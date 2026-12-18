@@ -1,7 +1,13 @@
-@import "../../../apps/frontend/src/index.css";
+/* Styles for the page render-pdf.mjs prints. Compiled once by the Tailwind
+   CLI (see scripts/renderer-build.mjs) into renderer/dist/renderer.css. */
+@import "tailwindcss" source(none);
 
-/* The templates live in the frontend app; tell Tailwind to scan them. */
-@source "../../../apps/frontend/src/components/templates";
+/* The CV Maker site's theme: colours, fonts and base styles. */
+@import "./theme.css";
+
+/* Tailwind keeps only the classes these files use. */
+@source "./templates";
+@source "./main.jsx";
 
 @page {
   size: A4;
@@ -16,7 +22,7 @@ html, body {
   print-color-adjust: exact;
 }
 
-/* Exactly the printed page width, so the screen layout that main.tsx
+/* Exactly the printed page width, so the screen layout that main.jsx
    paginates is the layout Chromium prints. */
 #cv {
   width: 210mm;

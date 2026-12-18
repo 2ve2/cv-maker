@@ -16,10 +16,28 @@ haven't said:
   and saved next to the CV file. Its text is real text, so it can be searched
   and read by applicant tracking systems, and its links are clickable.
   Nothing leaves the machine except a profile photo download, if the photo is
-  a URL. Needs Node.js 20+ and Playwright (setup below).
+  a URL.
 - **B. Shareable link** (`scripts/publish.mjs`): uploads the CV to the public
   gallery on cv.lord2ve.tech and returns a link where anyone can view it and
-  download it as a PDF. Needs Node.js 18+ only.
+  download it as a PDF.
+
+## Setup, once
+
+The scripts need Node.js 20 or newer and the libraries listed, at exact
+versions, in `package.json` and `package-lock.json`. Ask the user before
+installing anything, then run:
+
+```bash
+(cd <skill-dir> && npm ci)                            # the pinned libraries, from npm
+(cd <skill-dir> && npx playwright install chromium)   # only for option A (PDF)
+```
+
+The second command downloads Playwright's own Chromium. If Google Chrome or
+Microsoft Edge is already installed, the PDF script uses it and the second
+command can be skipped.
+
+The first PDF takes a few extra seconds: the script builds the page it prints
+from the templates in `renderer/` and keeps the result in `renderer/dist/`.
 
 ## Steps
 
@@ -49,18 +67,6 @@ node <skill-dir>/scripts/render-pdf.mjs cv.json --template ats --out Jane-Doe-CV
 saved as `cv.pdf` next to `cv.json`. Entries are never cut in half by a page
 break; a long CV simply takes more pages.
 
-**Setup, once:** the script needs Playwright and a browser. If it reports
-that either is missing, ask the user before installing, then run the
-commands it prints:
-
-```bash
-npm install --prefix <skill-dir>/scripts playwright
-node <skill-dir>/scripts/node_modules/playwright/cli.js install chromium
-```
-
-If Google Chrome or Microsoft Edge is already installed, the script uses it
-and the second command can be skipped.
-
 ## B. Shareable link
 
 **Publishing makes the CV public.** It appears in the gallery at
@@ -87,5 +93,8 @@ profile photo at an `https://` URL.
 - *Too many requests*: wait a minute and run again.
 - *Profile photo skipped*: the PDF was made without the photo. Check the path
   or URL.
-- *Playwright requires Node.js 20 or higher*: use option B, or ask the user to
-  update Node.js.
+- *Cannot find package* or *libraries are not installed*: run the setup
+  above.
+- *No browser found*: run `npx playwright install chromium` in the skill's
+  folder, or install Google Chrome.
+- *needs Node.js 20 or newer*: ask the user to update Node.js.

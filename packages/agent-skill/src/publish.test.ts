@@ -38,7 +38,10 @@ const server = Bun.serve({
 
 afterAll(() => server.stop(true))
 
-const script = path.join(import.meta.dirname, 'publish.ts')
+// PUBLISH_SCRIPT=<built skill>/scripts/publish.mjs runs the same tests on
+// the shipped script, with Node.
+const script = process.env.PUBLISH_SCRIPT ?? path.join(import.meta.dirname, 'publish.ts')
+const runtime = process.env.PUBLISH_SCRIPT ? 'node' : 'bun'
 const example = path.join(import.meta.dirname, '../skill/examples/example-cv.json')
 let dir = ''
 let cvPath = ''
@@ -46,7 +49,7 @@ const receiptPath = () => path.join(dir, 'cv.published.json')
 const readReceipt = async () => JSON.parse(await readFile(receiptPath(), 'utf8'))
 
 async function run(...args: string[]) {
-  const proc = Bun.spawn(['bun', script, ...args], {
+  const proc = Bun.spawn([runtime, script, ...args], {
     env: { ...process.env, CV_MAKER_API_URL: `http://localhost:${server.port}`, CV_MAKER_SITE_URL: 'https://cv.test' },
     stdout: 'pipe',
     stderr: 'pipe',
