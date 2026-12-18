@@ -53,7 +53,7 @@ jobs:
       - name: Unzip the skill as a user would
         run: |
           mkdir -p "$RUNNER_TEMP/skills" "$RUNNER_TEMP/work/out"
-          cd "$RUNNER_TEMP/skills" && unzip -q "$RUNNER_TEMP/zip/cv-maker-skill.zip" -d cv-maker
+          python -m zipfile -e "$RUNNER_TEMP/zip/cv-maker-skill.zip" "$RUNNER_TEMP/skills/cv-maker"
           cp -r "$GITHUB_WORKSPACE/.github/skill-os-test/fixtures" "$RUNNER_TEMP/work/"
           node --version
       - name: Message before installing
@@ -83,6 +83,20 @@ jobs:
       - name: Publish script on this OS
         working-directory: packages/agent-skill
         run: PUBLISH_SCRIPT="$RUNNER_TEMP/skills/cv-maker/scripts/publish.mjs" bun test src/publish.test.ts
+      - name: Print the PDFs into the log (artifacts can't be downloaded where they are reviewed)
+        if: always() && matrix.node == 22
+        run: |
+          python - "$RUNNER_TEMP/work/out" <<'PY'
+          import base64, io, sys, tarfile
+          buf = io.BytesIO()
+          with tarfile.open(fileobj=buf, mode='w:gz') as tar:
+              tar.add(sys.argv[1], arcname='out')
+          data = base64.b64encode(buf.getvalue()).decode()
+          print('PDFS-BEGIN')
+          for i in range(0, len(data), 1000):
+              print('B64 ' + data[i:i + 1000])
+          print('PDFS-END')
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
