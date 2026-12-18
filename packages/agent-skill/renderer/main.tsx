@@ -189,13 +189,18 @@ function paginate(): Map<HTMLElement, string> {
   /** Moves `el` so it starts TOP_GAP below `boundary`. False if it won't move. */
   const moveBelow = (el: HTMLElement, boundary: number) => {
     const before = box(el).top
+    const target = boundary + TOP_GAP
+    // A top margin collapses with the bottom margin of the block before it,
+    // which can swallow some or all of the extra space. Start from the
+    // larger of the two, then correct by what is still off.
     const margin = parseFloat(window.getComputedStyle(el).marginTop) || 0
-    el.style.marginTop = `${margin + boundary - before + TOP_GAP}px`
-    // A margin collapses with the one before it, so the block can land
-    // short of where it was sent. Add what is missing.
-    const shortfall = boundary + TOP_GAP - box(el).top
-    if (shortfall > 0.5 && box(el).top > before + 0.5) {
-      el.style.marginTop = `${parseFloat(el.style.marginTop) + shortfall}px`
+    const previous = el.previousElementSibling
+    const previousMargin = previous ? parseFloat(window.getComputedStyle(previous).marginBottom) || 0 : 0
+    el.style.marginTop = `${Math.max(margin, previousMargin) + target - before}px`
+    for (let i = 0; i < 2; i++) {
+      const off = target - box(el).top
+      if (Math.abs(off) <= 0.5 || box(el).top <= before + 0.5) break
+      el.style.marginTop = `${parseFloat(el.style.marginTop) + off}px`
     }
     // Margins can also collapse into a parent's; if the block didn't move, leave it.
     if (box(el).top <= before + 0.5) {
@@ -204,6 +209,57 @@ function paginate(): Map<HTMLElement, string> {
     }
     moved.set(el, el.style.marginTop)
     return true
+  }
+
+  /**
+   * A block that happens to start just below the page break, in the space
+   * kept free at the top of a page. Which blocks land there depends on the
+   * fonts, so it varies from machine to machine.
+   */
+  const findBlockAtTop = (boundary: number) =>
+    blocks.find((el) => {
+      if (stuck.has(el)) return false
+      const { top } = box(el)
+      return top >= boundary - 0.5 && top < boundary + TOP_GAP - 0.5
+    })
+
+  /**
+   * Chromium never splits the empty space at the end of a block (its bottom
+   * padding and border, and the bottom margin of its last child) across
+   * pages: if that space doesn't fit below the block's last line, it moves
+   * the line to the next page, where it prints against the top edge. Where
+   * only that space crosses the page break, shrink it so the block ends
+   * before the page's bottom zone instead. True if it shrank one.
+   */
+  const shrinkTrailingSpace = (boundary: number) => {
+    for (const el of blocks) {
+      if (stuck.has(el) || !el.lastElementChild) continue
+      const { top, bottom } = box(el)
+      if (top >= boundary || bottom <= boundary) continue
+      const childrenEnd = Math.max(...Array.from(el.children, (child) => box(child).bottom))
+      if (childrenEnd > boundary - 1) continue
+
+      // The last child's bottom margin, and its own last child's while no
+      // padding or border holds the margin in.
+      const saved: [HTMLElement, string, string][] = [[el, el.style.paddingBottom, el.style.marginBottom]]
+      el.style.paddingBottom = `${Math.max(0, boundary - BOTTOM_GAP - childrenEnd)}px`
+      let child = el.lastElementChild as HTMLElement | null
+      while (child) {
+        saved.push([child, child.style.paddingBottom, child.style.marginBottom])
+        child.style.marginBottom = '0px'
+        const style = window.getComputedStyle(child)
+        if ((parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0) > 0) break
+        child = child.lastElementChild as HTMLElement | null
+      }
+      if (box(el).bottom < bottom - 0.5) return true
+      // Its height comes from elsewhere (a column stretched to its row).
+      for (const [node, padding, margin] of saved) {
+        node.style.paddingBottom = padding
+        node.style.marginBottom = margin
+      }
+      stuck.add(el)
+    }
+    return false
   }
 
   /** Splits a long paragraph at the page's bottom zone; true if it did. */
@@ -227,6 +283,9 @@ function paginate(): Map<HTMLElement, string> {
     }
     const text = el.textContent ?? ''
     const rest = el.cloneNode(false) as HTMLElement
+    // A paragraph split before carries the margin that moved it; the new
+    // part starts right below the old one, then moves on its own.
+    rest.style.marginTop = ''
     el.textContent = text.slice(0, at).trimEnd()
     rest.textContent = text.slice(at)
     el.after(rest)
@@ -240,7 +299,7 @@ function paginate(): Map<HTMLElement, string> {
     for (let guard = 0; guard < 500; guard++) {
       const found = findBlockToMove(boundary)
       if (!found) {
-        if (splitTextBlock(boundary)) continue
+        if (splitTextBlock(boundary) || shrinkTrailingSpace(boundary)) continue
         break
       }
       const unit = unitToMove(found)
@@ -248,6 +307,12 @@ function paginate(): Map<HTMLElement, string> {
         stuck.add(found)
         if (unit) stuck.add(unit)
       }
+    }
+    // Then give the first block on the next page its space at the top.
+    for (let guard = 0; guard < 50; guard++) {
+      const atTop = findBlockAtTop(boundary)
+      if (!atTop) break
+      if (!moveBelow(atTop, boundary)) stuck.add(atTop)
     }
   }
 
